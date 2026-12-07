@@ -7,6 +7,15 @@ history (bugs found/fixed, investigations, design decisions), see
 `notes.md`; this file is just the subset that could actually affect
 someone else running this repo.
 
+## 2026-12-07
+
+- **iPod Nano 6th/7th-gen is now a supported sync target**, alongside
+  the existing click-wheel iPods — no config changes needed, just plug
+  one in. Fixed one real-device detection bug
+  (`sync_orchestrator/device.py::is_ipod_mount`); the HASHAB-signed
+  SQLite-library write path itself was already implemented in `vcsync`
+  and is now live-verified on real hardware. See `notes.md`.
+
 ## 2026-11-20
 
 - **Podcasts: you can now search for and download a single episode of a

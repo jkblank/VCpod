@@ -6,7 +6,11 @@ visible as a mounted USB block device — see `music-stack-planning.md`
 §2/§6.
 
 Drives [vcsync](https://github.com/jkblank/vcsync) headlessly to sync
-music, playlists, and podcasts onto a real click-wheel iPod. `vcsync` is
+music, playlists, and podcasts onto a real iPod — click-wheel
+(iTunesDB/ArtworkDB) or Nano 6th/7th-gen (HASHAB-signed, SQLite-backed
+library; see `notes.md` 2026-12-07) — both go through the same
+`vcsync.sync._db_io.write_database` path, branching automatically on
+`DeviceCapabilities.uses_sqlite_db`. `vcsync` is
 our own fork of [iOpenPod](https://github.com/TheRealSavi/iOpenPod)
 `1.68.1`'s non-GUI engine code (MIT) — not the PyPI `iopenpod` package —
 since 2026-10-23; see `notes.md` (2026-10-22/23) for why. The comments

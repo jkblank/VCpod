@@ -81,6 +81,79 @@ backup snapshot is useless today without a hand-written script to call
 the restore API directly. Worth a CLI `restore` subcommand at some
 point; not done here since it wasn't needed this session.
 
+**Final validation on olive (the real deploy target, not just the local
+machine): fully proven.** A `--execute --allow-removals` sync wrote 95
+tracks — both Apple Music playlists (Chill, Loops), all podcast
+episodes, and the test audiobook — to the real Nano 7G with 0 removals,
+102 tracks total on device afterward (was 7 from the smaller local-
+machine-validation run carried over). Three unrelated footguns hit and
+fixed along the way, all config/deploy issues rather than `vcsync`/
+`sync-orchestrator` code bugs:
+
+- **`profile.music.mode: exclude` + empty `selections` means "sync
+  everything in `library/music`"**, not "sync nothing beyond
+  playlists" — the exact opposite of what the name suggests at a
+  glance. `include` (the default) + empty `selections` is the one that
+  means "nothing extra." Copying `john.yaml`'s `music: {mode: exclude,
+  selections: []}` verbatim into a new narrow test profile silently
+  turned it into "sync John's entire 2817-track/21GB shared library,"
+  which then failed with "Not enough space on iPod: 13441 MB free,
+  21068 MB needed" on a 16GB device — not a bug, just a profile
+  authored wrong. See `services/common/src/common/models.py`'s
+  `MusicLibraryConfig` docstring, which documents this convention
+  deliberately (and unhelpfully tersely) in a comment above the field.
+- **On olive, `sync-orchestrator` must be run via `docker exec
+  vcpod_web-gui-backend_1 /app/services/sync-orchestrator/.venv/bin/
+  sync-orchestrator ...`, not the bare-metal `~/.local/bin/uv run
+  --project services/sync-orchestrator ...` checkout.** The bare-metal
+  path hits a cascade of root-owned-directory permission errors
+  (`state/.audiobooks_staging/<profile>`, `library/playlists/<profile>`,
+  etc. — anything previously touched only by the containerized/root
+  write path) because everything under `/mnt/storage/vcpod/{library,
+  state}` that's ever been written by a container is root-owned.
+  `web-gui-backend` runs `privileged: true` as root with `/dev` and
+  (per `HOST_MEDIA_ROOT`, `/media` on olive specifically) bind-mounted
+  in with `rslave` propagation, and already bundles its own
+  `sync-orchestrator` install at `/app/services/sync-orchestrator` for
+  exactly this (its own Sync-screen buttons use the same path) — this
+  is the one that actually has root on everything that matters. The
+  separate bare-metal install exists for host-level operations
+  (mount/eject needing a real polkit agent) and whatever `auto-sync`
+  wires up outside Docker, not for ad-hoc real syncs.
+- **A container that already has a host mount bind-mounted in with
+  `rslave` can still lose visibility of it after an unmount+remount
+  cycle at the same path**, even though `rslave` propagation is
+  supposed to pick up any mount made after the container starts.
+  `identify-device` silently went from correctly finding the Nano to
+  `{"devices": []}` after an unrelated unmount/remount (chasing a
+  stuck `eject`), with the *host's* `mount` output showing it mounted
+  correctly the whole time. Fixed by restarting `web-gui-backend`
+  (`docker-compose stop/rm/up -d`, the same pattern `CLAUDE.md` already
+  documents for `ContainerConfig` KeyError) — consistent with
+  `CLAUDE.md`'s existing "mount under `/media` and restart
+  `web-gui-backend` afterwards" gotcha, just triggered by a *re*-mount
+  this time, not only a first mount.
+- **`fetch-scheduler`'s running image was ~3 weeks stale** (built
+  2026-11-20) and genuinely didn't have `gamdl` installed, even though
+  `gamdl` is a real, correctly locked dependency of `fetcher-apple`
+  (which `fetch-scheduler`'s own Dockerfile copies in and depends on
+  transitively via `music-stack-cli`) in current `main`/`uv.lock`. Not
+  a code gap after all — `docker-compose build fetch-scheduler` +
+  `stop`/`rm`/`up -d` picked it up immediately. Lesson: don't trust a
+  container's installed dependencies to match the checked-out repo
+  without checking `docker inspect <container> --format '{{.Created}}'`
+  against recent dependency-affecting commits first.
+- **Calling a workspace member's installed console-script binary
+  directly (`/app/.venv/bin/music-stack ...` via `docker exec`) does
+  NOT give its own subprocess calls (e.g. to the `gamdl` binary) the
+  venv's `bin/` on `PATH`**, even though the script itself runs fine
+  under that venv's interpreter — `gamdl` the CLI tool was confirmed
+  present at `/app/.venv/bin/gamdl` the whole time, but
+  `fetcher_apple.download`'s `subprocess` call to it still failed with
+  `[Errno 2] No such file or directory: 'gamdl'` until invoked through
+  `uv run --frozen --no-dev music-stack ...` from `/app` instead, which
+  sets `PATH` correctly for everything `uv run` spawns.
+
 ## 2026-11-20: podcast search + single-episode download for non-subscribed shows
 
 Added a way to grab one episode of a show the profile isn't subscribed
