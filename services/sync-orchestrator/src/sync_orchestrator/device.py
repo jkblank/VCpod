@@ -136,11 +136,25 @@ def is_ipod_mount(mount_point: str) -> bool:
     iPod_Control too, but this doesn't assume that: a `.rockbox/`-only
     device (no iPod_Control at all) is still recognized. Unverified
     against a real Rockbox-loaded device as of this writing — see the
-    "Rockbox support" plan's open questions."""
+    "Rockbox support" plan's open questions.
+
+    A real iPod Nano 7G (synced once via real iTunes on Windows) has
+    neither SysInfo nor SysInfoExtended in iPod_Control/Device at all —
+    confirmed live, contradicting the older libgpod-era assumption that
+    Nano 6G/7G at least ship SysInfoExtended. Its iPod-ness instead shows
+    up under iPod_Control/iTunes: `iTunesCDB` (its compressed database)
+    and `iTunes Library.itlp/` (the SQLite databases vcsync's
+    `uses_sqlite_db` capability already knows how to write). Checking for
+    either alongside the existing checks lets this device pass the filter
+    without weakening it for anything else — neither marker is plausible
+    on an unrelated vfat/hfsplus volume like /boot/efi."""
     try:
         base = Path(mount_point)
         return (
             (base / "iPod_Control" / "Device" / "SysInfo").is_file()
+            or (base / "iPod_Control" / "Device" / "SysInfoExtended").is_file()
+            or (base / "iPod_Control" / "iTunes" / "iTunesCDB").is_file()
+            or (base / "iPod_Control" / "iTunes" / "iTunes Library.itlp").is_dir()
             or (base / ".rockbox").is_dir()
         )
     except OSError:
