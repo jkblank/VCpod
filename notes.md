@@ -1,5 +1,86 @@
 # Notes / Future Work
 
+## 2026-12-07: iPod Nano 7th-gen support — already built into `vcsync`, one real-device gap found and fixed, one left open
+
+A user got a real iPod Nano 7th-gen and asked for VCpod to sync to it.
+`README.md`'s own "Non-goals" line ("No iPod Touch / iOS device
+support — click-wheel iPods only") reads as if this is out of scope by
+design, but it mostly isn't: `vcsync` (this project's vendored fork of
+iOpenPod's sync engine) already has a full, generic Nano 6G/7G
+implementation — model/USB-PID tables, a `DeviceCapabilities` entry
+(`checksum=HASHAB`, `supports_compressed_db=True`, `uses_sqlite_db=True`),
+a HASHAB signer (`itunesdb_writer/hashab.py` + bundled
+`wasm/calcHashAB.wasm`, a clean-room reimplementation of Apple's
+white-box AES scheme from `dstaley/hashab`, The Unlicense, run via
+`wasmtime`), a `sqlitedb_writer/` module for the `iTunes
+Library.itlp/{Library,Locations,Dynamic}.itdb` SQLite databases this
+device's firmware actually reads, and blank-device bootstrap support.
+`sync_orchestrator/sync.py`'s one write path
+(`vcsync.sync._db_io.write_database`) already branches on
+`capabilities.uses_sqlite_db` automatically — no separate code path
+needed. None of this had any automated test coverage anywhere
+(`vcsync`'s own test suite has zero references to `uses_sqlite_db`/
+`hashab`), so it was unvalidated, not unimplemented.
+
+**Real bug #1 (fixed): `is_ipod_mount` rejected the device before
+vcsync's own identification ever got a chance.** A real Nano 7G, once
+synced by real iTunes on Windows, has **neither `SysInfo` nor
+`SysInfoExtended`** under `iPod_Control/Device` — confirmed live,
+contradicting the older libgpod-era assumption that Nano 6G/7G at
+least ship `SysInfoExtended`. `sync_orchestrator/device.py::
+is_ipod_mount` only checked for `SysInfo`/`.rockbox`, so
+`identify-device` returned `{"devices": []}` for a device that was
+otherwise correctly mounted and fully readable. Fixed by also
+accepting `iPod_Control/iTunes/iTunesCDB` or `iPod_Control/iTunes/
+iTunes Library.itlp/` — markers no unrelated vfat volume would ever
+have. Once past that filter, `vcsync`'s own layered identification
+(falls back through USB serial / USB PID / live IOCTL when SysInfo-
+family files are missing) resolved the device correctly on the first
+try: `("iPod Nano", "7th Gen")`, model `MKN52`, `checksum=HASHAB`,
+`uses_sqlite_db=True` — no further vcsync changes needed.
+
+**Live-verified the actual write path**: a `--execute --allow-removals`
+sync wrote a real HASHAB-signed, SQLite-backed library to the device,
+and the synced track (an audiobook) showed up and played correctly in
+the Nano's own Music app. This is the first real confirmation this
+path works on real hardware, not just by reading the code.
+
+**Real bug #2 (found, NOT yet fixed): the auto-adopt path in
+`sync.py` silently loses previously-matched tracks on the very next
+run.** Around line 1041, when a device has no decision yet
+(`device_decision is None`), the plan computes `seeding_required`
+(bootstrap-matched existing tracks not yet in the profile's index or
+covered by a playlist). If that set is empty, it calls
+`index_db.set_device_decision(device_key, DECISION_ADOPT, ...)`
+directly — but, unlike `music_index.py::apply_device_decision` (what
+the explicit `device-decision` CLI/route calls, which *does* call
+`index_db.index_add(pending, when)`), this auto-adopt branch never
+writes anything into the index. The result: a plan-only run right
+after this auto-adopt showed a sane plan (539 removals, 1360
+additions, 804 tracks correctly recognized as already on the device).
+The very next invocation — now with `device_decision != None` — took
+the *other* branch (`music_folders` built from `index_tracks`, which
+is still empty), and treated almost everything as foreign. A real
+`--execute --allow-removals` run hit exactly this and removed 1342 of
+1343 existing tracks instead of the reviewed 539, on a real device,
+with no additional confirmation prompt. The pre-write backup saved us
+(`BackupManager` snapshotted everything first, as it always does
+unless `--skip-backup`), but this is a real data-loss footgun on any
+first sync where `seeding_required` ends up empty. **Not fixed yet**
+— the fix is almost certainly to make the `else` branch at sync.py
+~line 1054 call `index_db.index_add(matched, ...)` (or route through
+`apply_device_decision` directly) instead of only setting the
+decision. Do this before trusting auto-adopt again on any profile with
+real existing on-device content.
+
+**Also confirmed separately: `BackupManager` has no restore wired up
+anywhere.** `vcsync.sync.backup_manager.BackupManager.restore_backup`/
+`restore_with_safety_checkpoint` exist, but neither
+`sync-orchestrator`'s CLI nor the web GUI backend expose them — a
+backup snapshot is useless today without a hand-written script to call
+the restore API directly. Worth a CLI `restore` subcommand at some
+point; not done here since it wasn't needed this session.
+
 ## 2026-11-20: podcast search + single-episode download for non-subscribed shows
 
 Added a way to grab one episode of a show the profile isn't subscribed
