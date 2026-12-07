@@ -2,7 +2,7 @@
 
 A personal "*arr-stack for music" — acquires music and podcasts from
 streaming sources you already subscribe to, organizes and tags it, and
-syncs it onto a real click-wheel iPod. No streaming/serving component: this
+syncs it onto a real iPod (click-wheel or Nano 6th/7th-gen). No streaming/serving component: this
 is a pipeline that ends at a physical device, not a Navidrome/Jellyfin
 alternative.
 
@@ -135,9 +135,10 @@ you.
 - [Docker](https://docs.docker.com/engine/install/) with the Compose
   plugin (`docker compose version` to check — bundled with any current
   Docker install).
-- A real click-wheel iPod (6th/7th-gen iPod Classic or 5.5th-gen iPod
-  Video), connected to whichever machine you'll run `docker compose`
-  on — needed for step 6 (device sync), not for anything before it.
+- A real iPod: click-wheel (6th/7th-gen iPod Classic, 5.5th-gen iPod
+  Video) or iPod Nano 6th/7th-gen (touchscreen), connected to whichever
+  machine you'll run `docker compose` on — needed for step 6 (device
+  sync), not for anything before it.
 - Only if you also want fully **unattended** sync-on-connect (step 7,
   optional): `uv`, `ffmpeg`, and `chromaprint` installed on that same
   machine too. That one piece stays bare metal no matter what — see
@@ -320,9 +321,10 @@ A step-by-step path from a fresh clone to your first real device sync.
   `audiobook-manager`.
 - `chromaprint` (provides `fpcalc` on `PATH`) — used by
   `sync-orchestrator` for audio fingerprinting during a device sync.
-- A real click-wheel iPod (6th/7th-gen iPod Classic or 5.5th-gen iPod
-  Video) if you intend to sync a device — everything up through fetching
-  works fine without one connected.
+- A real iPod: click-wheel (6th/7th-gen iPod Classic, 5.5th-gen iPod
+  Video) or iPod Nano 6th/7th-gen (touchscreen), if you intend to sync
+  a device — everything up through fetching works fine without one
+  connected.
 - Only if you plan to use YouTube Music: [`deno`](https://deno.com/)
   (needed by both `yt-dlp` and the PO-token companion service — see
   step 4).
@@ -683,7 +685,12 @@ service. Use accordingly.
 
 - No streaming/serving of music — this is not a Navidrome/Jellyfin
   alternative.
-- No iPod Touch / iOS device support — click-wheel iPods only.
+- No iPod Touch / iOS device support — those speak Apple's AFC protocol
+  entirely, not the iTunesDB/iTunesCDB-family formats this project
+  writes. Click-wheel iPods (iPod Classic/Video/Nano up through 5.5G)
+  and the iPod Nano 6th/7th-gen (touchscreen, but still a USB mass-
+  storage device with a HASHAB-signed SQLite library, not AFC) are both
+  supported — see `notes.md` (2026-12-07) for the Nano 6G/7G validation.
 - No in-browser playback or user-account system in the (future) web GUI.
 
 ## Acknowledgments
