@@ -20,11 +20,16 @@ def _state_paths(state_root: Path) -> tuple[Path, Path]:
     return audiobooks_state / "beets-library.db", audiobooks_state / "beets-config"
 
 
-def _print_imported_paths(imported_paths: list[Path]) -> None:
+def _print_imported_paths(
+    imported_paths: list[Path], synthetic_chapters_added: list[Path] | None = None
+) -> None:
+    synthetic_chapters_added = synthetic_chapters_added or []
     print(f"Imported {len(imported_paths)} file(s):")
     ffprobe_path = find_ffprobe()
     for path in imported_paths:
         print(f"  {path}")
+        if path in synthetic_chapters_added:
+            print("    note: no real chapters found -- inserted 30min interval markers")
         if path.suffix.lower() == ".m4b":
             for warning in verify_audiobook_classification(path, ffprobe_path):
                 print(f"    WARNING: {warning}")
@@ -82,7 +87,7 @@ def _cmd_tag(args: argparse.Namespace) -> int:
         _print_skip_error(source_dir, library_root, state_root)
         return 1
 
-    _print_imported_paths(result.imported_paths)
+    _print_imported_paths(result.imported_paths, result.synthetic_chapters_added)
     record_import(state_root, source_dir.name, result.imported_paths)
     return 0
 
@@ -105,7 +110,7 @@ def _cmd_import_audiobook(args: argparse.Namespace) -> int:
         _print_skip_error(outcome.staging_dir, library_root, state_root)
         return 1
 
-    _print_imported_paths(outcome.imported_paths)
+    _print_imported_paths(outcome.imported_paths, outcome.synthetic_chapters_added)
     return 0
 
 

@@ -3,9 +3,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from audiobook_manager.merge import find_ffmpeg, find_ffprobe, probe_duration_seconds
 
 
 class BeetsImportError(Exception):
@@ -91,6 +94,7 @@ def write_beets_config(
 class BeetsImportResult:
     imported: bool
     imported_paths: list[Path] = field(default_factory=list)
+    synthetic_chapters_added: list[Path] = field(default_factory=list)
     stdout: str = ""
     stderr: str = ""
 
@@ -120,6 +124,97 @@ def _existing_item_paths(beets_db_path: Path, audiobooks_root: Path) -> dict[int
         )
         for item in lib.items()
     }
+
+
+def _probe_chapter_count(ffprobe_path: str, path: Path) -> int:
+    result = subprocess.run(
+        [ffprobe_path, "-v", "error", "-show_chapters", "-of", "csv=p=0", str(path)],
+        capture_output=True,
+        text=True,
+    )
+    stdout = result.stdout.strip()
+    return len(stdout.splitlines()) if stdout else 0
+
+
+def _format_chapter_timestamp(seconds: float) -> str:
+    total = int(seconds)
+    return f"{total // 3600:02d}:{(total % 3600) // 60:02d}:{total % 60:02d}"
+
+
+def build_interval_ffmetadata(duration_seconds: float, *, interval_seconds: int = 1800) -> str:
+    """One [CHAPTER] block every interval_seconds, titled with its own
+    start timestamp (HH:MM:SS) -- the fallback used when a merged .m4b
+    has neither a real per-part breakdown (merge.py's own multi-part
+    concat) nor Audible's real table of contents (beets-audible's
+    match_chapters, when it found a confident match). No global
+    title=/artist= tags here: the caller maps only this file's chapters
+    in (`-map_chapters`), not its metadata, so it never clobbers the
+    real tags beets-audible already wrote."""
+    lines = [";FFMETADATA1"]
+    start = 0.0
+    while start < duration_seconds:
+        end = min(start + interval_seconds, duration_seconds)
+        lines += [
+            "[CHAPTER]",
+            "TIMEBASE=1/1000",
+            f"START={round(start * 1000)}",
+            f"END={round(end * 1000)}",
+            f"title={_format_chapter_timestamp(start)}",
+            "",
+        ]
+        start = end
+    return "\n".join(lines)
+
+
+def inject_interval_chapters_if_missing(
+    m4b_path: Path | str,
+    *,
+    ffmpeg_path: str,
+    ffprobe_path: str,
+    interval_seconds: int = 1800,
+) -> bool:
+    """If m4b_path has no embedded chapters at all, remuxes in synthetic
+    ones every interval_seconds (default 30min), each titled with its
+    own start timestamp. A no-op (returns False, no write) if the file
+    already has any chapters -- this never overwrites a real breakdown,
+    whether from merge.py's per-part concat or beets-audible's own
+    Audible-sourced match_chapters. `-c copy` (no re-encode) and
+    `-map_metadata 0` (from the real file, not the synthetic ffmetadata
+    input, which carries none) keep every existing tag/cover-art stream
+    untouched -- only the chapter atom changes."""
+    m4b_path = Path(m4b_path)
+    if _probe_chapter_count(ffprobe_path, m4b_path) > 0:
+        return False
+
+    duration = probe_duration_seconds(ffprobe_path, m4b_path)
+    meta_text = build_interval_ffmetadata(duration, interval_seconds=interval_seconds)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        meta_path = tmp_path / "chapters.txt"
+        meta_path.write_text(meta_text)
+        remuxed_path = tmp_path / m4b_path.name
+
+        result = subprocess.run(
+            [
+                ffmpeg_path, "-y", "-v", "error",
+                "-i", str(m4b_path),
+                "-f", "ffmetadata", "-i", str(meta_path),
+                "-map", "0",
+                "-map_metadata", "0",
+                "-map_chapters", "1",
+                "-c", "copy",
+                str(remuxed_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            raise BeetsImportError(
+                f"ffmpeg chapter-injection failed on {m4b_path}: {result.stderr}"
+            )
+        shutil.move(str(remuxed_path), str(m4b_path))
+    return True
 
 
 def import_audiobook(
@@ -179,9 +274,27 @@ def import_audiobook(
             if new_ids
             else "beets-audible finished: could not confidently match this book"
         )
+
+    imported_paths = [Path(after[i]) for i in new_ids]
+    synthetic_chapters_added: list[Path] = []
+    m4b_paths = [p for p in imported_paths if p.suffix.lower() == ".m4b"]
+    if m4b_paths:
+        ffmpeg_path = find_ffmpeg()
+        ffprobe_path = find_ffprobe()
+        for path in m4b_paths:
+            if inject_interval_chapters_if_missing(
+                path, ffmpeg_path=ffmpeg_path, ffprobe_path=ffprobe_path
+            ):
+                synthetic_chapters_added.append(path)
+                if progress_callback is not None:
+                    progress_callback(
+                        f"no chapters found in {path.name} -- inserted 30min interval markers"
+                    )
+
     return BeetsImportResult(
         imported=bool(new_ids),
-        imported_paths=[Path(after[i]) for i in new_ids],
+        imported_paths=imported_paths,
+        synthetic_chapters_added=synthetic_chapters_added,
         stdout=result.stdout,
         stderr=result.stderr,
     )
@@ -201,11 +314,9 @@ def verify_audiobook_classification(m4b_path: Path | str, ffprobe_path: str) -> 
             f"stik atom is {audio.get('stik')!r}, not [2] -- "
             "iOpenPod may not classify this as an audiobook"
         )
-    chapters = subprocess.run(
-        [ffprobe_path, "-v", "error", "-show_chapters", "-of", "csv=p=0", str(m4b_path)],
-        capture_output=True,
-        text=True,
-    )
-    if not chapters.stdout.strip():
-        warnings.append("no chapters found in final .m4b")
+    if _probe_chapter_count(ffprobe_path, m4b_path) == 0:
+        warnings.append(
+            "no chapters found in final .m4b -- inject_interval_chapters_if_missing "
+            "should have caught this; investigate if seen"
+        )
     return warnings

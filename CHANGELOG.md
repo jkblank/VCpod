@@ -7,6 +7,15 @@ history (bugs found/fixed, investigations, design decisions), see
 `notes.md`; this file is just the subset that could actually affect
 someone else running this repo.
 
+## 2026-12-08
+
+- **Audiobooks imported with no chapters now get fallback chapter
+  markers automatically** — synthetic ones every 30 minutes, titled by
+  timestamp, when there's no real per-part breakdown and no confident
+  Audible match to pull real chapters from. Gives a chapterless import
+  usable seek points / playback-resume anchors instead of one giant
+  unbookmarkable blob. See `notes.md`.
+
 ## 2026-12-07
 
 - **iPod Nano 6th/7th-gen is now a supported sync target**, alongside
