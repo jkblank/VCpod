@@ -7,7 +7,7 @@ a second real caller needing the exact same logic)."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from audiobook_manager.beets_import import BeetsImportError, BeetsImportResult, import_audiobook
@@ -29,6 +29,7 @@ class ImportOutcome:
     imported: bool
     imported_paths: list[Path]
     staging_dir: Path
+    synthetic_chapters_added: list[Path] = field(default_factory=list)
 
 
 def state_paths(state_root: Path | str) -> tuple[Path, Path]:
@@ -103,4 +104,5 @@ def run_import_audiobook(
         imported=result.imported,
         imported_paths=result.imported_paths,
         staging_dir=staging_dir,
+        synthetic_chapters_added=result.synthetic_chapters_added,
     )

@@ -36,8 +36,10 @@ async def stream_import_audiobook(
     - ("progress", message) for each progress_callback call, as it
       happens.
     - ("result", json_text) once it finishes without raising -- a JSON
-      object with imported/imported_paths/staging_dir, the same shape
-      the route returned directly before this became a stream.
+      object with imported/imported_paths/staging_dir/
+      synthetic_chapters_added, the same shape the route returned
+      directly before this became a stream (synthetic_chapters_added
+      added later, see notes.md 2026-12-08).
     - ("error", message) if it raises ImportPipelineError.
 
     Never raises -- same contract as stream_sync, so a caller streaming
@@ -65,6 +67,9 @@ async def stream_import_audiobook(
                     "imported": outcome.imported,
                     "imported_paths": [str(p) for p in outcome.imported_paths],
                     "staging_dir": str(outcome.staging_dir),
+                    "synthetic_chapters_added": [
+                        str(p) for p in outcome.synthetic_chapters_added
+                    ],
                 }
             )
             loop.call_soon_threadsafe(queue.put_nowait, ("result", payload))

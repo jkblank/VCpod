@@ -1,5 +1,48 @@
 # Notes / Future Work
 
+## 2026-12-08: audiobook import now injects fallback chapters when none exist
+
+`audiobook_manager.beets_import.verify_audiobook_classification` has
+long warned "no chapters found in final .m4b" after an import, but
+never fixed it -- a chapterless .m4b has no seek points and nothing for
+a player's "remember playback position" bookmarking to anchor to.
+Fixed with a three-tier source for chapters, cheapest/best first:
+
+1. **A real per-part breakdown**, when the source was multiple separate
+   files merged by `merge.py::merge_parts_to_m4b` -- one chapter per
+   source file, already existed before this change.
+2. **Audible's own real table of contents**, when beets-audible finds a
+   confident match -- already requested via `match_chapters: true` in
+   the beets config template (`beets_import.py`'s
+   `_BEETS_CONFIG_TEMPLATE`), already working, untouched by this change.
+3. **New: synthetic chapters every 30 minutes, titled by their own
+   start timestamp** (`00:00:00`, `00:30:00`, ...) -- the fallback for
+   everything neither of the above covers: a single pre-merged .m4b
+   (copied through unchanged by `merge.py`, see 2026-12-07's entry
+   above it) with no embedded chapters of its own, or any import that
+   lands via beets' `quiet_fallback: asis` (a real path here, not an
+   edge case -- see the `strong_rec_thresh`/`quiet_fallback` comments in
+   `_BEETS_CONFIG_TEMPLATE`) without a strong-enough Audible match to
+   pull real chapter data from.
+
+`beets_import.py::inject_interval_chapters_if_missing` does the work:
+probes for any existing chapters first (`_probe_chapter_count`, an
+`ffprobe -show_chapters` count) and no-ops if there are any -- never
+overwrites a real breakdown from either tier above. Otherwise builds an
+ffmetadata file of evenly-spaced `[CHAPTER]` blocks
+(`build_interval_ffmetadata`) and remuxes it in with `ffmpeg -c copy
+-map_metadata 0 -map_chapters 1` -- lossless, no re-encode, and
+`-map_metadata 0` (from the real file, not the synthetic ffmetadata
+input) means none of beets-audible's real tags/cover art are touched,
+only the chapter atom. Wired into `import_audiobook`'s return path, so
+every caller (the CLI and the web GUI's audiobook_runner.py) gets it
+for free without either needing its own fallback logic.
+`BeetsImportResult`/`pipeline.ImportOutcome` both gained a
+`synthetic_chapters_added: list[Path]` field so a caller can tell real
+chapters from synthetic ones if it cares (the CLI prints a distinct
+note instead of the old generic warning; the web GUI's SSE result
+payload carries the same list).
+
 ## 2026-12-07: iPod Nano 7th-gen support — already built into `vcsync`, one real-device gap found and fixed, one left open
 
 A user got a real iPod Nano 7th-gen and asked for VCpod to sync to it.
