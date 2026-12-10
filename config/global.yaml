@@ -27,6 +27,15 @@ library_manager:
   cleanup_enabled: true
   # fuzzy_threshold: 92.0            # find_duplicate_groups' own default
   # quarantine_older_than_days: 14   # sweep_quarantine's own default
+  # Fingerprint-matches each track against AcoustID/MusicBrainz and tags
+  # it with its MusicBrainz recording ID -- see library_manager.musicbrainz
+  # and notes.md. Needs a free AcoustID API key (https://acoustid.org/login)
+  # in a {"api_key": "..."} file. Backfilling an existing library for the
+  # first time is slow (AcoustID rate-limits to ~3 req/sec) -- run
+  # `library-manager tag-musicbrainz` by hand once before turning this on
+  # for unattended ticks.
+  # musicbrainz_enabled: true
+  # musicbrainz_acoustid_api_key_file: /config/secrets/acoustid_api_key.json
 
 # Device backup snapshot retention — same "runs after any fetch" timing
 # as library_manager above. Defaults below (keep last 3 OR 14 days,

@@ -313,6 +313,40 @@ everything else in `to_remove` — no separate flag. A "just finished
 listening, then plugged in" episode gets removed in that same sync run,
 since step 1's read-back runs before step 3's removal plan is built.
 
+### ListenBrainz scrobbling
+
+Optional, per-profile (`sync.scrobble.listenbrainz.enabled` +
+`.token_file` — see `config/profiles/alice.yaml`'s own comments for the
+exact shape; the token file is a plain `{"token": "..."}`, a single
+user token from your [ListenBrainz account
+settings](https://listenbrainz.org/settings/), no OAuth handshake).
+
+This is almost entirely `vcsync`'s own, already-built feature — not
+something this project implements. The real iTunesDB field
+`play_count_2` is the durable "plays pending a scrobble" queue (the
+same field classic iTunes used for its own Last.fm scrobbling);
+`fingerprint_diff_engine.py` (the diffing engine behind every plan's
+own PLAN step) already builds `plan.to_sync_playcount` from it on every
+sync, each item already carrying a real `pc_track` resolved via the
+engine's own PC↔iPod acoustic fingerprint matching. `scrobble.py`'s
+`resolve_listenbrainz_credentials` reads + validates the token file,
+and `plan_sync` threads the result into the same `EngineOptions` it
+already builds (`scrobble_on_sync`/`listenbrainz_token`/
+`listenbrainz_username`) — `vcsync`'s own `SyncExecutor` (driven
+underneath `SyncEngine`'s EXECUTE operation, which `execute_sync`
+already calls) does the rest: submits the batch to ListenBrainz,
+clears `play_count_2` in memory on a clean submission, *then* commits
+the device write with that cleared value — so a submitted play never
+gets double-scrobbled on the next sync. A successful run's existing
+summary output gains a `Scrobbled N plays` line for free (see
+`contracts.SyncResult.summary`); no new sync-orchestrator output code
+needed.
+
+When a track has been tagged by `library-manager tag-musicbrainz` (see
+`services/library-manager/README.md`), its scrobble also carries that
+recording's MusicBrainz ID (`vcsync`'s `PCTrack.mbid`, read from the
+exact same tag) for a more precise match on ListenBrainz's side.
+
 ### Selective sync from an external library
 
 A profile's optional `external_library` block (see `config/profiles/

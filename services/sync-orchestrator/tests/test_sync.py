@@ -225,6 +225,56 @@ def test_transcode_options_for_unsupported_format_raises(tmp_path):
         _transcode_options_for(profile)
 
 
+def _make_profile_with_scrobble(tmp_path: Path, token_file: str | None) -> ProfileConfig:
+    from common.models import ListenBrainzScrobbleConfig, ScrobbleSettings
+
+    profile = _make_profile(tmp_path, str(tmp_path))
+    profile.sync.scrobble = ScrobbleSettings(
+        listenbrainz=ListenBrainzScrobbleConfig(enabled=token_file is not None, token_file=token_file)
+    )
+    return profile
+
+
+def test_resolve_scrobble_credentials_returns_empty_when_disabled(tmp_path):
+    profile = _make_profile_with_scrobble(tmp_path, token_file=None)
+    assert sync_module._resolve_scrobble_credentials(profile, tmp_path) == ("", "")
+
+
+def test_resolve_scrobble_credentials_rebases_config_path_under_config_root(monkeypatch, tmp_path):
+    config_root = tmp_path / "config"
+    token_path = config_root / "secrets" / "listenbrainz" / "test.json"
+    token_path.parent.mkdir(parents=True)
+    token_path.write_text('{"token": "real-token"}')
+
+    profile = _make_profile_with_scrobble(
+        tmp_path, token_file="/config/secrets/listenbrainz/test.json"
+    )
+
+    monkeypatch.setattr(
+        sync_module, "resolve_listenbrainz_credentials",
+        lambda path: ("real-token", "realuser") if path == str(token_path) else ("", ""),
+    )
+
+    assert sync_module._resolve_scrobble_credentials(profile, config_root) == (
+        "real-token", "realuser",
+    )
+
+
+def test_resolve_scrobble_credentials_uses_literal_path_when_config_root_is_none(monkeypatch, tmp_path):
+    profile = _make_profile_with_scrobble(tmp_path, token_file="/config/secrets/listenbrainz/test.json")
+
+    monkeypatch.setattr(
+        sync_module, "resolve_listenbrainz_credentials",
+        lambda path: ("literal-token", "literaluser")
+        if path == "/config/secrets/listenbrainz/test.json"
+        else ("", ""),
+    )
+
+    assert sync_module._resolve_scrobble_credentials(profile, None) == (
+        "literal-token", "literaluser",
+    )
+
+
 def test_register_current_device_returns_real_capabilities_for_known_family():
     # Real DeviceInfo, real (unmocked) capabilities_for_family_gen — this
     # is meant to prove iopenpod's own real table resolves correctly for

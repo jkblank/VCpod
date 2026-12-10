@@ -566,6 +566,29 @@ for that same fully-automatic install — it never runs those commands
 itself, so you still copy/paste and run them by hand once, same
 one-time install either path.
 
+### 9. MusicBrainz tagging + ListenBrainz scrobbling (optional)
+
+Two independent, opt-in pieces:
+
+- **MusicBrainz tagging** fingerprint-matches each library track against
+  AcoustID and tags it with its MusicBrainz recording ID. Needs a free
+  [AcoustID API key](https://acoustid.org/login) in a
+  `{"api_key": "..."}` file, then `global.yaml`'s
+  `library_manager.musicbrainz_enabled`/`musicbrainz_acoustid_api_key_file`
+  (see that file's own comments) — or run it by hand first:
+  `uv run --project services/library-manager library-manager
+  tag-musicbrainz --library-root library/music --acoustid-api-key-file
+  <path>` (tagging an existing library for the first time is slow —
+  AcoustID rate-limits to ~3 req/sec — so do that once manually before
+  turning the flag on for unattended ticks).
+- **ListenBrainz scrobbling** submits real on-device listens after every
+  sync, using the same durable `play_count_2` field classic iTunes used
+  for its own Last.fm scrobbling. Per-profile — see `alice.yaml`'s
+  `sync.scrobble.listenbrainz` for the exact fields (just a user token
+  from your [ListenBrainz account settings](https://listenbrainz.org/settings/),
+  no OAuth). When a track has already been MusicBrainz-tagged, its
+  scrobble carries that recording's MBID for a more precise match.
+
 ### Reference: running individual pieces
 
 Every step above composes smaller, independently-usable services — see

@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 import vcsync.device as _vcsync_device
+from common.config import resolve_config_path
 from common.models import ProfileConfig
 from common.state import StateDB
 from vcsync.artworkdb_writer import artwork_writer as _artwork_writer
@@ -99,6 +100,7 @@ from sync_orchestrator.music_index import (
     untracked_tracks,
 )
 from sync_orchestrator.playstate import resolve_played_states
+from sync_orchestrator.scrobble import resolve_listenbrainz_credentials
 from sync_orchestrator.podcast_artwork_backfill import (
     build_podcast_artwork_backfill_items,
     exclude_conflicting_with_removal,
@@ -699,6 +701,28 @@ def _transcode_options_for(profile: ProfileConfig) -> TranscodeOptions:
     return TranscodeOptions(prefer_lossy=prefer_lossy)
 
 
+def _resolve_scrobble_credentials(
+    profile: ProfileConfig, config_root: str | Path | None
+) -> tuple[str, str]:
+    """Returns (listenbrainz_token, listenbrainz_username), or ("", "")
+    when scrobbling is disabled or the token doesn't resolve/validate.
+    See scrobble.py."""
+    if not profile.sync.scrobble.listenbrainz.enabled:
+        return "", ""
+
+    token_file = profile.sync.scrobble.listenbrainz.token_file
+    # token_file is written as a /config/... container path (same
+    # convention as podcasts.pocketcasts.credentials_file) -- rebase it
+    # under config_root so it resolves on this bare-metal host. See
+    # common.config.resolve_config_path.
+    resolved_token_file = (
+        str(resolve_config_path(token_file, Path(config_root)))
+        if token_file and config_root is not None
+        else token_file
+    )
+    return resolve_listenbrainz_credentials(resolved_token_file)
+
+
 def _resolve_backup_snapshot(backup_mgr, snapshot):
     """iOpenPod returns None (not an error) when the device is unchanged since
     its newest snapshot -- that snapshot is then the rollback point. Refuse
@@ -782,6 +806,7 @@ def plan_sync(
     library_root: str | Path,
     state_root: str | Path,
     profile: ProfileConfig,
+    config_root: str | Path | None = None,
     extra_pc_folders: tuple[str, ...] = (),
     skip_backup: bool = False,
     skip_podcasts: bool = False,
@@ -943,12 +968,26 @@ def plan_sync(
     _apply_mhfd_unk2_workaround()
     _apply_mhit_duplicate_store_fields_workaround()
     storage = _DeviceStorage.from_device_info(device_info)
+
+    # Scrobbling (if enabled) is handled entirely inside vcsync's own
+    # SyncEngine EXECUTE path once these options are set — see
+    # scrobble.py. plan.to_sync_playcount (built below, during PLAN) is
+    # already populated with real pc_track metadata by
+    # FingerprintDiffEngine's own PC<->iPod fingerprint matching, so no
+    # separate plan-building is needed on this project's side.
+    listenbrainz_token, listenbrainz_username = _resolve_scrobble_credentials(
+        profile, config_root
+    )
+
     options = EngineOptions(
         supports_video=capabilities.supports_video,
         supports_podcast=capabilities.supports_podcast,
         supports_photo=capabilities.supports_photo,
         fpcalc_path=fpcalc_path,
         transcode_options=_transcode_options_for(profile),
+        scrobble_on_sync=bool(listenbrainz_token),
+        listenbrainz_token=listenbrainz_token,
+        listenbrainz_username=listenbrainz_username,
     )
 
     plan_outcome = SyncEngine().run(
