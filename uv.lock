@@ -603,6 +603,7 @@ source = { editable = "services/library-manager" }
 dependencies = [
     { name = "common" },
     { name = "mutagen" },
+    { name = "pillow" },
     { name = "rapidfuzz" },
 ]
 
@@ -610,6 +611,7 @@ dependencies = [
 requires-dist = [
     { name = "common", editable = "services/common" },
     { name = "mutagen", specifier = ">=1.47.0" },
+    { name = "pillow", specifier = ">=11.0" },
     { name = "rapidfuzz", specifier = ">=3.0" },
 ]
 
