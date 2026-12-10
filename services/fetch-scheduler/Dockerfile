@@ -2,8 +2,12 @@ FROM python:3.12-slim
 
 # ffmpeg is needed transitively — fetch-scheduler imports music-stack-cli,
 # which imports fetcher-apple/fetcher-ytmusic, both of which shell out to it.
+# libchromaprint-tools provides fpcalc, used by library_manager.musicbrainz
+# to fingerprint tracks for AcoustID/MusicBrainz lookup (same binary
+# sync-orchestrator's own bare-metal venv already depends on, for vcsync's
+# unrelated FingerprintCache device-diffing — see notes.md).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/

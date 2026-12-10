@@ -44,6 +44,19 @@ sync:
   # which reads metadata/art from each file's own tags. See
   # services/sync-orchestrator/README.md.
   # mode: rockbox
+  # Optional: submit real on-device listens to ListenBrainz after every
+  # sync. Per-profile, not global.yaml, since scrobbling is inherently
+  # one person's listening identity (same reasoning as
+  # podcasts.pocketcasts.credentials_file above). token_file holds a
+  # plain {"token": "..."} -- a single ListenBrainz user token from
+  # https://listenbrainz.org/settings/ -- no OAuth handshake needed.
+  # When library-manager's musicbrainz tagging (see global.yaml) has
+  # already tagged a track, its scrobble carries that recording's
+  # MusicBrainz ID for a more precise match on ListenBrainz's side.
+  # scrobble:
+  #   listenbrainz:
+  #     enabled: true
+  #     token_file: /config/secrets/listenbrainz/alice.json
 
 # Optional: sync a subset of a personal library that lives outside
 # music-stack's own managed library/ folder. "include" mode (default) is

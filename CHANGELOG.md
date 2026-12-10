@@ -7,6 +7,20 @@ history (bugs found/fixed, investigations, design decisions), see
 `notes.md`; this file is just the subset that could actually affect
 someone else running this repo.
 
+## 2026-12-10
+
+- **MusicBrainz tagging + ListenBrainz scrobbling**, both opt-in. New
+  `library-manager tag-musicbrainz` fingerprint-matches tracks against
+  AcoustID and tags their MusicBrainz recording ID (`global.yaml`:
+  `library_manager.musicbrainz_enabled` + `musicbrainz_acoustid_api_key_file`,
+  needs a free AcoustID API key). New per-profile
+  `sync.scrobble.listenbrainz.enabled` + `.token_file` submits real
+  on-device listens to ListenBrainz after every sync (needs a
+  ListenBrainz user token, no OAuth) — and carries the recording's MBID
+  along when a track has already been tagged. See `README.md`'s new
+  "MusicBrainz tagging + ListenBrainz scrobbling" section and
+  `alice.yaml`/`global.yaml`'s own comments for setup.
+
 ## 2026-12-08
 
 - **Audiobooks imported with no chapters now get fallback chapter

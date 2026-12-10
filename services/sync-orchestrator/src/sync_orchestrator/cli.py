@@ -238,6 +238,7 @@ def _run_sync_body(
                 library_root=args.library_root,
                 state_root=args.state_root,
                 profile=profile,
+                config_root=config_root,
                 extra_pc_folders=extra_pc_folders,
                 skip_backup=args.skip_backup,
                 skip_podcasts=args.skip_podcasts,

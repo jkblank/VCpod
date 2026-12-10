@@ -16,6 +16,7 @@ from common.state import StateDB
 from library_manager.artwork import normalize_library_artwork
 from library_manager.cleanup import sweep_quarantine
 from library_manager.dedup import find_duplicate_groups, quarantine_duplicates
+from library_manager.musicbrainz import load_acoustid_api_key, tag_library_with_musicbrainz
 from library_manager.scan import scan_library
 
 from music_stack_cli.orchestrate import resolve_roots, run_fetch
@@ -242,6 +243,15 @@ def _process_maintenance(
             lambda: _run_artwork_normalize(library_root=library_root, dry_run=dry_run),
         ),
         (
+            "musicbrainz_tag",
+            global_config.library_manager.musicbrainz_enabled,
+            lambda: _run_musicbrainz_tag(
+                library_root=library_root,
+                acoustid_api_key_file=global_config.library_manager.musicbrainz_acoustid_api_key_file,
+                dry_run=dry_run,
+            ),
+        ),
+        (
             "backup_prune",
             global_config.backups.prune_enabled,
             lambda: _run_backup_prune(
@@ -322,6 +332,22 @@ def _run_artwork_normalize(*, library_root: Path, dry_run: bool) -> str:
     result = normalize_library_artwork(library_root / "music", dry_run=dry_run)
     verb = "would normalize" if dry_run else "normalized"
     return f"scanned {result.scanned} tracks, {verb} {len(result.normalized)}"
+
+
+def _run_musicbrainz_tag(*, library_root: Path, acoustid_api_key_file: str | None, dry_run: bool) -> str:
+    if not acoustid_api_key_file:
+        return "skipped: musicbrainz_acoustid_api_key_file not set"
+    # tag_library_with_musicbrainz has a real dry-run mode (unlike dedup
+    # above) — called for real either way, same as cleanup/artwork_normalize.
+    api_key = load_acoustid_api_key(acoustid_api_key_file)
+    result = tag_library_with_musicbrainz(
+        library_root / "music", acoustid_api_key=api_key, dry_run=dry_run
+    )
+    verb = "would tag" if dry_run else "tagged"
+    return (
+        f"scanned {result.scanned} tracks ({result.already_tagged} already tagged, "
+        f"{len(result.no_match)} no match), {verb} {len(result.tagged)}"
+    )
 
 
 def _run_backup_prune(

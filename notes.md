@@ -1,5 +1,113 @@
 # Notes / Future Work
 
+## 2026-12-10: MusicBrainz tagging + ListenBrainz scrobbling added
+
+Two connected pieces, motivated by the user wanting "proper scrobbling"
+to ListenBrainz: a new `library-manager` step to tag tracks with their
+MusicBrainz recording ID, and `sync-orchestrator` wiring to submit real
+on-device listens to ListenBrainz after every sync.
+
+**Part A — MusicBrainz tagging.** New `library_manager/musicbrainz.py`:
+fingerprints a track via `fpcalc` (chromaprint — already a hard runtime
+dependency of sync-orchestrator itself, for vcsync's own unrelated
+`FingerprintCache` device-diffing, so no new *kind* of dependency),
+looks it up against the AcoustID API, and writes the returned
+MusicBrainz recording ID using the same tag Picard writes
+(`----:com.apple.iTunes:MusicBrainz Track Id` / `TXXX:MusicBrainz
+Release Track Id`). New `library-manager tag-musicbrainz` CLI
+subcommand (idempotent — skips anything already tagged), wired into
+`fetch_scheduler/loop.py::_process_maintenance` as a 5th task
+(`global_config.library_manager.musicbrainz_enabled`, default off).
+`fpcalc` added to `fetch-scheduler`'s Dockerfile via
+`libchromaprint-tools`.
+
+**Part B — ListenBrainz scrobbling: investigation finding that
+reshaped the implementation mid-stream.** Initial plan (correctly)
+found that `vcsync` already has a complete ListenBrainz scrobbler
+(`lb_scrobbler.py`) built around the real iTunesDB `play_count_2` field
+— the same durable "plays pending a scrobble" counter classic iTunes
+used for its own Last.fm scrobbling — and that sync-orchestrator called
+none of it. The plan's initial read of the code concluded
+`vcsync.sync.sync_executor.SyncExecutor` was a separate, GUI-oriented
+layer (cancellation callbacks, "Reconnect in Settings" messages) built
+on a different execution path from the `SyncEngine`/`core.engine` API
+sync-orchestrator already drives, and planned a parallel
+scrobble-plan-building/submission module inside sync-orchestrator
+itself to avoid adopting it.
+
+**That read was wrong, caught while implementing** —
+`core/engine.py::SyncEngine.execute_plan()` (the exact method
+sync-orchestrator's `execute_sync()` already calls for the real device
+write, via `EngineRequest(operation=EngineOperation.EXECUTE, ...)`)
+*itself* constructs a `SyncExecutor` and calls
+`executor.execute_request(SyncRequest(..., scrobble_on_sync=...,
+listenbrainz_token=..., ...))` internally. `SyncExecutor` isn't a
+parallel GUI layer at all — it's the real executor underneath the
+facade this project already depends on. And
+`EngineOptions`/`EngineRequest` (`core/models.py`) already expose
+`scrobble_on_sync`/`listenbrainz_token`/`listenbrainz_username` as
+plain fields on the exact `options` object `sync.py`'s `plan_sync()`
+already builds. Better still: `fingerprint_diff_engine.py` (the real
+diffing engine behind `SyncEngine`'s PLAN operation, which
+sync-orchestrator already runs on every sync for its primary add/
+remove/update diffing) *already* populates `plan.to_sync_playcount`
+with real `SyncItem`s carrying a real `pc_track` — resolved via its own
+PC<->iPod acoustic fingerprint matching, not something this project
+needs to build. `SyncExecutor.execute_request()` also already gets the
+scrobble-before-clear-before-write ordering right internally
+(`_execute_scrobble` runs, then `_clear_playcount_deltas` zeroes
+`play_count_2`/`recent_playcount` in memory, *then* the commit payload
+is built from those now-zeroed structures, *then* the device write
+happens) — confirmed by reading `execute_request`'s actual call order,
+not assumed.
+
+Net result: the real integration needed was tiny. New
+`sync_orchestrator/scrobble.py::resolve_listenbrainz_credentials(token_file)`
+reads a per-profile `{"token": "..."}` file and validates it via
+`vcsync.sync.lb_scrobbler.listenbrainz_validate_token` (which also
+returns the username `scrobble_plays` needs for ListenBrainz's
+latest-import dedup). `sync.py`'s `plan_sync()` threads the result into
+the `EngineOptions` it already builds
+(`scrobble_on_sync`/`listenbrainz_token`/`listenbrainz_username`) —
+nothing else. The existing `result.summary` property already has a
+`"Scrobbled {n} plays"` line (confirmed: real activity-log entries from
+2026-12-08/09 already show its sibling line, "Synced play counts for N
+tracks", from the *same* already-running `to_sync_playcount` processing
+— scrobbling was always one flag away from working), so no new
+sync-orchestrator output code was needed either.
+
+New per-profile config: `SyncSettings.scrobble.listenbrainz.enabled` /
+`.token_file` (`services/common/src/common/models.py`) — per-profile
+rather than global.yaml, since scrobbling is one person's listening
+identity, same reasoning as `podcasts.pocketcasts.credentials_file`.
+
+**Two real gaps found and fixed in `vcsync` itself** (this project's
+own fork, so fair game) while wiring this up: `ScrobbleEntry` already
+had a `recording_mbid` field and ListenBrainz's listen-payload builder
+already sent it when set, but `build_scrobble_entries()` never actually
+populated it, and `PCTrack` had no `mbid` field at all to source it
+from. Fixed: `PCTrack` gained an `mbid: str | None` field, populated in
+`_extract_mp4`/`_extract_id3` from the exact tag Part A writes (kept
+deliberately identical between the two projects), and
+`build_scrobble_entries` now passes `recording_mbid=pc.mbid if pc else
+""`. 6 new vcsync tests (`test_pc_track_mbid.py`,
+`test_lb_scrobbler_mbid.py`); vcsync suite: 14 passed.
+
+**Verified**: 13 new library-manager tests (`test_musicbrainz.py`), 6
+new sync-orchestrator tests (`test_scrobble.py`); full library-manager
+(40), fetch-scheduler (26), sync-orchestrator (236), and root workspace
+(655) suites all green. **Not yet verified live** — needs a real
+AcoustID API key and a real ListenBrainz token configured, then a real
+sync with real on-device plays, confirmed to show up on the user's
+actual ListenBrainz profile page. The `vcsync` patch (mbid threading)
+is committed locally but not yet pushed to `github.com/jkblank/vcsync`
+(blocked by this session's own permission classifier on `git push`) —
+until it's pushed and sync-orchestrator's `uv.lock` is updated
+(`uv lock --upgrade-package vcsync`), scrobbles submit fine but without
+a `recording_mbid` attached, since `EngineOptions.scrobble_on_sync`/
+`listenbrainz_token` already existed in the currently-pinned vcsync
+commit (840c56d) before this session's patch.
+
 ## 2026-12-08: audiobook import now injects fallback chapters when none exist
 
 `audiobook_manager.beets_import.verify_audiobook_classification` has

@@ -1,9 +1,10 @@
 # library-manager
 
-Cross-source deduplication, quarantine cleanup, and embedded-artwork
-normalization for the shared `library/music/`. Dedup catches the same
-song downloaded from more than one source (Apple Music + YouTube Music,
-say) and collapses it down to one canonical file. Root workspace member.
+Cross-source deduplication, quarantine cleanup, embedded-artwork
+normalization, and MusicBrainz tagging for the shared `library/music/`.
+Dedup catches the same song downloaded from more than one source (Apple
+Music + YouTube Music, say) and collapses it down to one canonical
+file. Root workspace member.
 
 ## How dedup works
 
@@ -49,6 +50,12 @@ uv run library-manager cleanup-duplicates \
 # Re-encode embedded cover art that carries markers Pillow's own
 # encoder never writes (see "Artwork normalization" below).
 uv run library-manager normalize-artwork --library-root library/music
+
+# Fingerprint-match tracks against AcoustID/MusicBrainz and tag their
+# recording ID (see "MusicBrainz tagging" below).
+uv run library-manager tag-musicbrainz \
+    --library-root library/music \
+    --acoustid-api-key-file config/secrets/acoustid_api_key.json
 ```
 
 ## Artwork normalization
@@ -73,12 +80,36 @@ carries any of the flagged markers, so later passes skip it without
 even decoding it — safe to run over the whole library on every
 scheduler tick without repeated lossy recompression.
 
+## MusicBrainz tagging
+
+`library_manager/musicbrainz.py` fingerprints each track via `fpcalc`
+(chromaprint — the same binary sync-orchestrator already depends on,
+for vcsync's own unrelated device-diffing fingerprint cache), looks it
+up against the [AcoustID](https://acoustid.org/) API, and tags the
+result using the same tag Picard writes
+(`----:com.apple.iTunes:MusicBrainz Track Id` on MP4,
+`TXXX:MusicBrainz Release Track Id` on MP3) so other tagging tools
+recognize it too. Idempotent — a track that already carries this tag is
+skipped without a lookup, same "skip if known" convention as the
+fetchers' own dedup tags.
+
+Needs a free [AcoustID API key](https://acoustid.org/login) in a
+`{"api_key": "..."}` file. AcoustID rate-limits to roughly 3 requests/
+second, so tagging an existing library for the first time is slow —
+run the CLI command above by hand once for that initial backfill
+before turning on automatic scheduling below.
+
+The written MBID also feeds `sync-orchestrator`'s ListenBrainz
+scrobbling, which reads it back via `vcsync`'s `PCTrack.mbid` to attach
+a `recording_mbid` to each scrobble — see
+`services/sync-orchestrator/README.md`.
+
 ## Automatic scheduling
 
-All three commands also run automatically as a post-step in
+All four commands also run automatically as a post-step in
 `fetch-scheduler`'s tick, whenever any profile actually fetches — see
 `config/global.yaml`'s `library_manager.dedup_enabled`/
-`cleanup_enabled`/`normalize_artwork_enabled` and
+`cleanup_enabled`/`normalize_artwork_enabled`/`musicbrainz_enabled` and
 `services/fetch-scheduler/README.md`. No separate schedule of their
 own; toggling these booleans is the only config needed, the CLI above
 stays available for manual/ad hoc runs on top of that.

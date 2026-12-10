@@ -7,6 +7,7 @@ from pathlib import Path
 from library_manager.artwork import normalize_library_artwork
 from library_manager.cleanup import sweep_quarantine
 from library_manager.dedup import find_duplicate_groups, quarantine_duplicates
+from library_manager.musicbrainz import load_acoustid_api_key, tag_library_with_musicbrainz
 from library_manager.scan import scan_library
 
 
@@ -62,6 +63,24 @@ def _cmd_normalize_artwork(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_tag_musicbrainz(args: argparse.Namespace) -> int:
+    api_key = load_acoustid_api_key(args.acoustid_api_key_file)
+    result = tag_library_with_musicbrainz(
+        args.library_root, acoustid_api_key=api_key, dry_run=args.dry_run
+    )
+    verb = "Would tag" if args.dry_run else "Tagged"
+    print(
+        f"Scanned {result.scanned} tracks "
+        f"({result.already_tagged} already tagged, {len(result.no_match)} no match). "
+        f"{verb} {len(result.tagged)}."
+    )
+    for path in result.tagged:
+        print(f"  {verb.lower()} {path}")
+    for path, error in result.failures:
+        print(f"  FAILED {path}: {error}")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="library-manager")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -90,6 +109,15 @@ def main() -> None:
     )
     normalize_artwork_parser.add_argument("--library-root", required=True)
     normalize_artwork_parser.set_defaults(func=_cmd_normalize_artwork)
+
+    tag_musicbrainz_parser = subparsers.add_parser(
+        "tag-musicbrainz",
+        help="Fingerprint-match tracks against AcoustID/MusicBrainz and tag their recording ID",
+    )
+    tag_musicbrainz_parser.add_argument("--library-root", required=True)
+    tag_musicbrainz_parser.add_argument("--acoustid-api-key-file", required=True)
+    tag_musicbrainz_parser.add_argument("--dry-run", action="store_true")
+    tag_musicbrainz_parser.set_defaults(func=_cmd_tag_musicbrainz)
 
     args = parser.parse_args()
     sys.exit(args.func(args))

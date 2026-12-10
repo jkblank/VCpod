@@ -137,6 +137,13 @@ class LibraryManagerConfig(StrictModel):
     # without a code change.
     fuzzy_threshold: float = Field(default=92.0, gt=0, le=100)
     quarantine_older_than_days: int = Field(default=14, gt=0)
+    # Fingerprint-matches each track against AcoustID/MusicBrainz and tags
+    # it with its MusicBrainz recording ID — see library_manager.musicbrainz
+    # and notes.md. False = manual-only, via `library-manager
+    # tag-musicbrainz` (recommended for the first backfill of an existing
+    # library — see that command's own rate-limit note).
+    musicbrainz_enabled: bool = False
+    musicbrainz_acoustid_api_key_file: str | None = None
 
 
 class BackupMaintenanceConfig(StrictModel):
@@ -421,6 +428,22 @@ class ProfilePodcastsConfig(StrictModel):
     delete_played_episodes: bool = True
 
 
+class ListenBrainzScrobbleConfig(StrictModel):
+    # Scrobbling is per-listener, not shared infra, so this lives on the
+    # profile rather than global.yaml's sources: block — same reasoning as
+    # podcasts.pocketcasts.credentials_file being per-profile. token_file
+    # holds a plain {"token": "..."} (a single ListenBrainz user token from
+    # the account settings page — no OAuth handshake needed). The
+    # associated username is resolved at runtime via
+    # lb_scrobbler.listenbrainz_validate_token(token), not stored here.
+    enabled: bool = False
+    token_file: str | None = None
+
+
+class ScrobbleSettings(StrictModel):
+    listenbrainz: ListenBrainzScrobbleConfig = Field(default_factory=ListenBrainzScrobbleConfig)
+
+
 class SyncSettings(StrictModel):
     trigger: Literal["on_connect", "manual", "cron"]
     transcode_format: str
@@ -433,6 +456,7 @@ class SyncSettings(StrictModel):
     # notes.md for why this is a separate code path rather than iopenpod's
     # own rockbox_metadata_support bolt-on.
     mode: Literal["itunes", "rockbox"] = "itunes"
+    scrobble: ScrobbleSettings = Field(default_factory=ScrobbleSettings)
 
 
 class FetchSettings(StrictModel):
