@@ -31,7 +31,7 @@ function formatBytes(bytes: number): string {
 
 export default function Sync({ store, sync }: { store: ProfileStore; sync: SyncSessions }) {
   const { draft } = store
-  const { devices, error: deviceError } = useConnectedDevices()
+  const { devices, error: deviceError, detecting, detect } = useConnectedDevices()
   // Owned by App.tsx, keyed by profile -- survives this component
   // unmounting when you switch screens mid-sync (see useSyncSessions.ts).
   const session = draft ? sync.getSession(draft.profile) : null
@@ -180,14 +180,18 @@ export default function Sync({ store, sync }: { store: ProfileStore; sync: SyncS
               <span className="muted">not connected</span>
             )}
           </span>
-          <button
-            className="btn secondary"
-            style={{ marginLeft: 'auto' }}
-            onClick={ejectNow}
-            disabled={!connected || running || ejecting}
-          >
-            {ejecting ? 'Ejecting…' : 'Eject iPod'}
-          </button>
+          <span style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+            <button
+              className="btn secondary"
+              onClick={() => void detect(true)}
+              disabled={running || detecting}
+            >
+              {detecting ? 'Detecting…' : 'Detect connected device'}
+            </button>
+            <button className="btn secondary" onClick={ejectNow} disabled={!connected || running || ejecting}>
+              {ejecting ? 'Ejecting…' : 'Eject iPod'}
+            </button>
+          </span>
         </p>
         {ejectMessage && <p className="muted" style={{ marginTop: 0 }}>{ejectMessage}</p>}
 
